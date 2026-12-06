@@ -17,6 +17,9 @@ async function loadUser(req, res, next) {
       return res.status(403).json({ message: "Your account is inactive." });
     }
 
+    // keep the company the admin picked before we replace req.user
+    req.selectedCompanyId = req.user.selected_company_id;
+
     req.user = user;
     next();
   } catch (err) {
