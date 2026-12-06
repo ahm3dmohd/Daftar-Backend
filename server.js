@@ -8,6 +8,10 @@ const cors = require('cors')
 
 // Routes Import
 const authRoutes = require('./routes/auth.routes')
+const categoryRoutes = require('./routes/category.routes')
+const productRoutes = require('./routes/product.routes')
+const stockMovementRoutes = require('./routes/stockMovement.routes')
+const dashboardRoutes = require('./routes/dashboard.routes')
 
 
 
@@ -24,6 +28,10 @@ app.use(morgan('dev'))
 
 // Routes
 app.use('/auth',authRoutes)
+app.use('/api/categories', categoryRoutes)
+app.use('/api/products', productRoutes)
+app.use('/api/stock-movements', stockMovementRoutes)
+app.use('/api/dashboard', dashboardRoutes)
 
 
 // connect to database and listen on Port 3000
