@@ -18,7 +18,7 @@ const PosSessionSchema = new moongoose.Schema({
     },
     status: {
         type: String,
-        enum: ['open', 'in_progress', 'closed'],
+        enum: ['opened', 'closed'],
         required: true
     },
     opening_cash: {
