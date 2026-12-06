@@ -9,111 +9,61 @@ const requireCompany = require("../middleware/requireCompany");
 const requireRole = require("../middleware/requireRole");
 const validateObjectId = require("../middleware/validateObjectId");
 
-// every product route needs a logged in user inside a company
+// all product routes need a logged in user inside a company
 router.use(verifyToken, loadUser, requireCompany);
 
-// only the inventory manager and the admin can see the cost price
-function canSeeCost(user) {
-  return user.is_superuser || (user.role && user.role.code === "inventory_manager");
-}
-
-// GET /api/products?search=milk&category_id=... (all roles)
+// list or search active products (all roles), e.g. /api/products?search=milk
 router.get("/", async (req, res) => {
   try {
-    const filter = { company_id: req.companyId };
+    const filter = { company_id: req.companyId, is_active: true };
 
-    if (req.query.include_archived !== "true") {
-      filter.is_active = true;
+    if (req.query.search) {
+      filter.name = { $regex: req.query.search, $options: "i" };
     }
 
-    if (req.query.category_id) {
-      filter.category_id = req.query.category_id;
-    }
-
-    // only search with plain text, ?search=a&search=b would send an array
-    if (typeof req.query.search === "string" && req.query.search) {
-      // escape special characters so the search text is treated as plain text
-      const text = req.query.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      filter.$or = [
-        { name: { $regex: text, $options: "i" } },
-        { sku: { $regex: text, $options: "i" } }
-      ];
-    }
-
-    let query = Product.find(filter).populate("category_id", "name code").sort({ name: 1 });
-
-    if (!canSeeCost(req.user)) {
-      query = query.select("-cost");
-    }
-
-    const products = await query;
+    const products = await Product.find(filter).populate("category_id", "name");
     res.status(200).json(products);
   } catch (err) {
-    if (err.name === "CastError") {
-      return res.status(400).json({ message: "Invalid category_id." });
-    }
     console.error(err);
     res.status(500).json({ message: "Internal Server Error" });
   }
 });
 
-// POST /api/products (inventory manager)
+// create a product (inventory manager)
 router.post("/", requireRole("inventory_manager"), async (req, res) => {
   try {
-    const { category_id, sku, name, cost, price, tax_rate, reorder_level } = req.body || {};
-
-    if (!mongoose.Types.ObjectId.isValid(category_id)) {
-      return res.status(400).json({ message: "A valid category_id is required." });
-    }
-
-    // the category must belong to this company and not be archived
-    const category = await Category.findOne({ _id: category_id, company_id: req.companyId, is_active: true });
+    // the category must belong to this company
+    const category = await Category.findOne({ _id: req.body.category_id, company_id: req.companyId });
     if (!category) {
-      return res.status(400).json({ message: "Category not found or archived." });
+      return res.status(400).json({ message: "Category not found." });
     }
 
-    // new products always start at 0, stock is added with /receive
     const product = await Product.create({
       company_id: req.companyId,
-      category_id,
-      sku,
-      name,
-      cost,
-      price,
-      tax_rate,
-      reorder_level,
-      quantity: 0
+      category_id: req.body.category_id,
+      sku: req.body.sku,
+      name: req.body.name,
+      cost: req.body.cost,
+      price: req.body.price,
+      tax_rate: req.body.tax_rate,
+      reorder_level: req.body.reorder_level,
+      quantity: 0 // stock is only added with /receive
     });
-
     res.status(201).json(product);
   } catch (err) {
-    if (err.code === 11000) {
-      return res.status(409).json({ message: "A product with this SKU already exists." });
-    }
-    if (err.name === "ValidationError") {
-      return res.status(400).json({ message: err.message });
-    }
     console.error(err);
-    res.status(500).json({ message: "Internal Server Error" });
+    res.status(400).json({ message: err.message });
   }
 });
 
-// GET /api/products/:id (all roles)
+// product details (all roles)
 router.get("/:id", validateObjectId, async (req, res) => {
   try {
-    let query = Product.findOne({ _id: req.params.id, company_id: req.companyId })
-      .populate("category_id", "name code");
-
-    if (!canSeeCost(req.user)) {
-      query = query.select("-cost");
-    }
-
-    const product = await query;
-
+    const product = await Product.findOne({ _id: req.params.id, company_id: req.companyId })
+      .populate("category_id", "name");
     if (!product) {
       return res.status(404).json({ message: "Product not found." });
     }
-
     res.status(200).json(product);
   } catch (err) {
     console.error(err);
@@ -121,121 +71,80 @@ router.get("/:id", validateObjectId, async (req, res) => {
   }
 });
 
-// PATCH /api/products/:id (inventory manager), quantity can NOT be changed here
+// edit a product (inventory manager), quantity is NOT changed here
 router.patch("/:id", validateObjectId, requireRole("inventory_manager"), async (req, res) => {
   try {
-    // req.body is undefined when no JSON is sent
-    const body = req.body || {};
-
-    if (body.quantity !== undefined) {
-      return res.status(400).json({ message: "Use receive or adjust to change quantity." });
-    }
-
-    // only copy the fields we allow to change
-    const allowed = ["category_id", "sku", "name", "cost", "price", "tax_rate", "reorder_level", "is_active"];
-    const updates = {};
-    for (const field of allowed) {
-      if (body[field] !== undefined) updates[field] = body[field];
-    }
-
-    // a moved product must go to an active category of this company
-    if (updates.category_id) {
-      if (!mongoose.Types.ObjectId.isValid(updates.category_id)) {
-        return res.status(400).json({ message: "Invalid category_id." });
-      }
-      const category = await Category.findOne({ _id: updates.category_id, company_id: req.companyId, is_active: true });
-      if (!category) {
-        return res.status(400).json({ message: "Category not found or archived." });
-      }
-    }
-
-    const product = await Product.findOneAndUpdate(
-      { _id: req.params.id, company_id: req.companyId },
-      updates,
-      { returnDocument: "after", runValidators: true }
-    );
-
+    const product = await Product.findOne({ _id: req.params.id, company_id: req.companyId });
     if (!product) {
       return res.status(404).json({ message: "Product not found." });
     }
 
+    if (req.body.name) product.name = req.body.name;
+    if (req.body.sku) product.sku = req.body.sku;
+    if (req.body.cost !== undefined) product.cost = req.body.cost;
+    if (req.body.price !== undefined) product.price = req.body.price;
+    if (req.body.tax_rate !== undefined) product.tax_rate = req.body.tax_rate;
+    if (req.body.reorder_level !== undefined) product.reorder_level = req.body.reorder_level;
+
+    await product.save();
     res.status(200).json(product);
   } catch (err) {
-    if (err.code === 11000) {
-      return res.status(409).json({ message: "A product with this SKU already exists." });
-    }
-    if (err.name === "ValidationError" || err.name === "CastError") {
-      return res.status(400).json({ message: err.message });
-    }
     console.error(err);
-    res.status(500).json({ message: "Internal Server Error" });
+    res.status(400).json({ message: err.message });
   }
 });
 
-// DELETE /api/products/:id (inventory manager) archives, does not delete
+// archive a product instead of deleting it (inventory manager)
 router.delete("/:id", validateObjectId, requireRole("inventory_manager"), async (req, res) => {
   try {
-    const product = await Product.findOneAndUpdate(
-      { _id: req.params.id, company_id: req.companyId },
-      { is_active: false },
-      { returnDocument: "after" }
-    );
-
+    const product = await Product.findOne({ _id: req.params.id, company_id: req.companyId });
     if (!product) {
       return res.status(404).json({ message: "Product not found." });
     }
 
-    res.status(200).json({ message: "Product archived.", product });
+    product.is_active = false;
+    await product.save();
+    res.status(200).json({ message: "Product archived." });
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Internal Server Error" });
   }
 });
 
-// POST /api/products/:id/receive  body: { quantity, reason }
+// receive stock, body: { quantity, reason } (inventory employee or manager)
 router.post("/:id/receive", validateObjectId, requireRole("inventory_employee", "inventory_manager"), async (req, res) => {
-  const body = req.body || {};
-  const quantity = Number(body.quantity);
-
+  const quantity = Number(req.body.quantity);
   if (!Number.isInteger(quantity) || quantity <= 0) {
     return res.status(400).json({ message: "Quantity must be a whole number above 0." });
   }
 
-  // a transaction makes sure the product and the history are saved together, or not at all
+  // transaction: product and history are saved together, or not at all
   const session = await mongoose.startSession();
-
   try {
     session.startTransaction();
 
-    const product = await Product.findOneAndUpdate(
-      { _id: req.params.id, company_id: req.companyId, is_active: true },
-      { $inc: { quantity: quantity } },
-      { returnDocument: "after", session }
-    );
-
+    const product = await Product.findOne({ _id: req.params.id, company_id: req.companyId }).session(session);
     if (!product) {
       await session.abortTransaction();
       return res.status(404).json({ message: "Product not found." });
     }
 
-    await StockMovement.create(
-      [{
-        company_id: req.companyId,
-        product_id: product._id,
-        performed_by: req.user._id,
-        kind: "receipt",
-        quantity_delta: quantity,
-        reason: body.reason || "Stock received"
-      }],
-      { session }
-    );
+    product.quantity = product.quantity + quantity;
+    await product.save({ session });
+
+    await StockMovement.create([{
+      company_id: req.companyId,
+      product_id: product._id,
+      performed_by: req.user._id,
+      kind: "receipt",
+      quantity_delta: quantity,
+      reason: req.body.reason
+    }], { session });
 
     await session.commitTransaction();
     res.status(200).json(product);
   } catch (err) {
-    if (session.inTransaction()) {
-      await session.abortTransaction();
-    }
+    await session.abortTransaction();
     console.error(err);
     res.status(500).json({ message: "Internal Server Error" });
   } finally {
@@ -243,60 +152,48 @@ router.post("/:id/receive", validateObjectId, requireRole("inventory_employee", 
   }
 });
 
-// POST /api/products/:id/adjust  body: { quantity_delta, reason }  e.g. -2 for broken items
+// adjust stock, body: { quantity_delta, reason } e.g. -2 for broken items (inventory manager)
 router.post("/:id/adjust", validateObjectId, requireRole("inventory_manager"), async (req, res) => {
-  const body = req.body || {};
-  const delta = Number(body.quantity_delta);
-  const reason = body.reason;
-
+  const delta = Number(req.body.quantity_delta);
   if (!Number.isInteger(delta) || delta === 0) {
     return res.status(400).json({ message: "quantity_delta must be a whole number and not 0." });
   }
-  if (typeof reason !== "string" || !reason.trim()) {
+  if (!req.body.reason) {
     return res.status(400).json({ message: "A reason is required." });
   }
 
   const session = await mongoose.startSession();
-
   try {
     session.startTransaction();
 
-    // the quantity check stops stock from going below 0
-    const product = await Product.findOneAndUpdate(
-      { _id: req.params.id, company_id: req.companyId, is_active: true, quantity: { $gte: -delta } },
-      { $inc: { quantity: delta } },
-      { returnDocument: "after", session }
-    );
-
+    const product = await Product.findOne({ _id: req.params.id, company_id: req.companyId }).session(session);
     if (!product) {
       await session.abortTransaction();
-
-      // find out why it failed: missing product or not enough stock
-      const exists = await Product.exists({ _id: req.params.id, company_id: req.companyId, is_active: true });
-      if (!exists) {
-        return res.status(404).json({ message: "Product not found." });
-      }
-      return res.status(400).json({ message: "Not enough stock for this adjustment." });
+      return res.status(404).json({ message: "Product not found." });
     }
 
-    await StockMovement.create(
-      [{
-        company_id: req.companyId,
-        product_id: product._id,
-        performed_by: req.user._id,
-        kind: "adjustment",
-        quantity_delta: delta,
-        reason: reason
-      }],
-      { session }
-    );
+    // stock can never go below 0
+    if (product.quantity + delta < 0) {
+      await session.abortTransaction();
+      return res.status(400).json({ message: "Not enough stock." });
+    }
+
+    product.quantity = product.quantity + delta;
+    await product.save({ session });
+
+    await StockMovement.create([{
+      company_id: req.companyId,
+      product_id: product._id,
+      performed_by: req.user._id,
+      kind: "adjustment",
+      quantity_delta: delta,
+      reason: req.body.reason
+    }], { session });
 
     await session.commitTransaction();
     res.status(200).json(product);
   } catch (err) {
-    if (session.inTransaction()) {
-      await session.abortTransaction();
-    }
+    await session.abortTransaction();
     console.error(err);
     res.status(500).json({ message: "Internal Server Error" });
   } finally {
