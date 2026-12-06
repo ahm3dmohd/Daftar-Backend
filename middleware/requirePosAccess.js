@@ -11,7 +11,7 @@ function requirePosAccess(req, res, next) {
   }
 
   // every POS user, admin included, needs POS turned on in their account
-  if (!req.user.POS_enabled) {
+  if (!req.user.pos_enabled) {
     return res.status(403).json({ message: "POS access is not enabled for you." });
   }
 
