@@ -50,9 +50,9 @@ async function seed() {
 
   const users = await User.insertMany([
     // platform admin has no company and no role
-    { username: "admin", first_name: "Platform", last_name: "Admin", email: "admin@daftar.com", hashedPassword, is_superuser: true, POS_enabled: true },
-    { username: "cashier", first_name: "Sara", last_name: "Cashier", email: "cashier@demo.com", hashedPassword, company_id: company._id, role: roleId("cashier"), POS_enabled: true },
-    { username: "cashiermanager", first_name: "Omar", last_name: "Manager", email: "cashiermanager@demo.com", hashedPassword, company_id: company._id, role: roleId("cashier_manager"), POS_enabled: true },
+    { username: "admin", first_name: "Platform", last_name: "Admin", email: "admin@daftar.com", hashedPassword, is_superuser: true, pos_enabled: true },
+    { username: "cashier", first_name: "Sara", last_name: "Cashier", email: "cashier@demo.com", hashedPassword, company_id: company._id, role: roleId("cashier"), pos_enabled: true },
+    { username: "cashiermanager", first_name: "Omar", last_name: "Manager", email: "cashiermanager@demo.com", hashedPassword, company_id: company._id, role: roleId("cashier_manager"), pos_enabled: true },
     { username: "inventory", first_name: "Khalid", last_name: "Stock", email: "inventory@demo.com", hashedPassword, company_id: company._id, role: roleId("inventory_employee") },
     { username: "inventorymanager", first_name: "Noura", last_name: "Stock", email: "inventorymanager@demo.com", hashedPassword, company_id: company._id, role: roleId("inventory_manager") }
   ]);

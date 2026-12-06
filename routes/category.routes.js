@@ -30,7 +30,7 @@ router.get("/", async (req, res) => {
 // POST /api/categories (inventory manager)
 router.post("/", requireRole("inventory_manager"), async (req, res) => {
   try {
-    const { name, code } = req.body;
+    const { name, code } = req.body || {};
 
     if (!name || !code) {
       return res.status(400).json({ message: "Name and code are required." });
@@ -54,11 +54,14 @@ router.post("/", requireRole("inventory_manager"), async (req, res) => {
 // PATCH /api/categories/:id (inventory manager)
 router.patch("/:id", validateObjectId, requireRole("inventory_manager"), async (req, res) => {
   try {
+    // req.body is undefined when no JSON is sent
+    const body = req.body || {};
+
     // only copy the fields we allow to change
     const updates = {};
-    if (req.body.name !== undefined) updates.name = req.body.name;
-    if (req.body.code !== undefined) updates.code = req.body.code;
-    if (req.body.is_active !== undefined) updates.is_active = req.body.is_active;
+    if (body.name !== undefined) updates.name = body.name;
+    if (body.code !== undefined) updates.code = body.code;
+    if (body.is_active !== undefined) updates.is_active = body.is_active;
 
     const category = await Category.findOneAndUpdate(
       { _id: req.params.id, company_id: req.companyId },

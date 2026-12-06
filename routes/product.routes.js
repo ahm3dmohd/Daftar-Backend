@@ -30,7 +30,8 @@ router.get("/", async (req, res) => {
       filter.category_id = req.query.category_id;
     }
 
-    if (req.query.search) {
+    // only search with plain text, ?search=a&search=b would send an array
+    if (typeof req.query.search === "string" && req.query.search) {
       // escape special characters so the search text is treated as plain text
       const text = req.query.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       filter.$or = [
@@ -59,7 +60,7 @@ router.get("/", async (req, res) => {
 // POST /api/products (inventory manager)
 router.post("/", requireRole("inventory_manager"), async (req, res) => {
   try {
-    const { category_id, sku, name, cost, price, tax_rate, reorder_level } = req.body;
+    const { category_id, sku, name, cost, price, tax_rate, reorder_level } = req.body || {};
 
     if (!mongoose.Types.ObjectId.isValid(category_id)) {
       return res.status(400).json({ message: "A valid category_id is required." });
@@ -123,7 +124,10 @@ router.get("/:id", validateObjectId, async (req, res) => {
 // PATCH /api/products/:id (inventory manager), quantity can NOT be changed here
 router.patch("/:id", validateObjectId, requireRole("inventory_manager"), async (req, res) => {
   try {
-    if (req.body.quantity !== undefined) {
+    // req.body is undefined when no JSON is sent
+    const body = req.body || {};
+
+    if (body.quantity !== undefined) {
       return res.status(400).json({ message: "Use receive or adjust to change quantity." });
     }
 
@@ -131,7 +135,7 @@ router.patch("/:id", validateObjectId, requireRole("inventory_manager"), async (
     const allowed = ["category_id", "sku", "name", "cost", "price", "tax_rate", "reorder_level", "is_active"];
     const updates = {};
     for (const field of allowed) {
-      if (req.body[field] !== undefined) updates[field] = req.body[field];
+      if (body[field] !== undefined) updates[field] = body[field];
     }
 
     // a moved product must go to an active category of this company
@@ -190,7 +194,8 @@ router.delete("/:id", validateObjectId, requireRole("inventory_manager"), async 
 
 // POST /api/products/:id/receive  body: { quantity, reason }
 router.post("/:id/receive", validateObjectId, requireRole("inventory_employee", "inventory_manager"), async (req, res) => {
-  const quantity = Number(req.body.quantity);
+  const body = req.body || {};
+  const quantity = Number(body.quantity);
 
   if (!Number.isInteger(quantity) || quantity <= 0) {
     return res.status(400).json({ message: "Quantity must be a whole number above 0." });
@@ -220,7 +225,7 @@ router.post("/:id/receive", validateObjectId, requireRole("inventory_employee", 
         performed_by: req.user._id,
         kind: "receipt",
         quantity_delta: quantity,
-        reason: req.body.reason || "Stock received"
+        reason: body.reason || "Stock received"
       }],
       { session }
     );
@@ -240,13 +245,14 @@ router.post("/:id/receive", validateObjectId, requireRole("inventory_employee", 
 
 // POST /api/products/:id/adjust  body: { quantity_delta, reason }  e.g. -2 for broken items
 router.post("/:id/adjust", validateObjectId, requireRole("inventory_manager"), async (req, res) => {
-  const delta = Number(req.body.quantity_delta);
-  const reason = req.body.reason;
+  const body = req.body || {};
+  const delta = Number(body.quantity_delta);
+  const reason = body.reason;
 
   if (!Number.isInteger(delta) || delta === 0) {
     return res.status(400).json({ message: "quantity_delta must be a whole number and not 0." });
   }
-  if (!reason || !reason.trim()) {
+  if (typeof reason !== "string" || !reason.trim()) {
     return res.status(400).json({ message: "A reason is required." });
   }
 
