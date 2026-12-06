@@ -12,6 +12,7 @@ const categoryRoutes = require('./routes/category.routes')
 const productRoutes = require('./routes/product.routes')
 const stockMovementRoutes = require('./routes/stockMovement.routes')
 const dashboardRoutes = require('./routes/dashboard.routes')
+const roleRoutes = require('./routes/role.routes')
 
 
 
@@ -32,6 +33,7 @@ app.use('/api/categories', categoryRoutes)
 app.use('/api/products', productRoutes)
 app.use('/api/stock-movements', stockMovementRoutes)
 app.use('/api/dashboard', dashboardRoutes)
+app.use('/api/roles', roleRoutes)
 
 
 // connect to database and listen on Port 3000
