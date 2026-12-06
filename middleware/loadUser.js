@@ -1,14 +1,8 @@
-// middleware/loadUser.js
-// Runs AFTER verifyToken.
-// verifyToken only gives us { _id, username } from the token.
-// Here we load the real user from the database on every request,
-// so if an admin deactivates someone, they are blocked right away.
-
 const User = require("../models/User");
 
 async function loadUser(req, res, next) {
   try {
-    // find the user and bring their role and company with them
+    // verifyToken only gives us _id and username, so get the full user from the DB
     const user = await User.findById(req.user._id)
       .populate("role")
       .populate("company_id");
@@ -18,12 +12,11 @@ async function loadUser(req, res, next) {
       return res.status(401).json({ message: "User not found." });
     }
 
-    // user was deactivated
+    // user was deactivated, block them right away
     if (!user.is_active) {
       return res.status(403).json({ message: "Your account is inactive." });
     }
 
-    // replace the small token payload with the full user document
     req.user = user;
     next();
   } catch (err) {
