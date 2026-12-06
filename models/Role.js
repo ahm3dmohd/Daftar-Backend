@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 
-const companySchema = new mongoose.Schema(
+const roleSchema = new mongoose.Schema(
     {
         name: {
             type: String,
@@ -8,17 +8,21 @@ const companySchema = new mongoose.Schema(
         },
         code: {
             type: String,
-            required: true,
-            unique: true
+            required: true
         },
         company_id: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "Company",
+            required: true
         },
         is_active: {
             type: Boolean,
             default: true
-        }}, { timestamps: true });
+        }
+    }, { timestamps: true });
 
-const Role = mongoose.model('Role', companySchema);
+// Every company has the same 4 role codes, so a code only has to be unique inside one company
+roleSchema.index({ company_id: 1, code: 1 }, { unique: true });
+
+const Role = mongoose.model('Role', roleSchema);
 module.exports = Role;
