@@ -32,10 +32,9 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "Role",
-
+      ref: "Role"
     },
-    POS_enabled: {
+    pos_enabled: {
       type: Boolean,
       default: false
     },
@@ -43,15 +42,13 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true
     },
-    is_staff: {
-      type: Boolean,
-      default: false
-    },
     is_superuser: {
       type: Boolean,
       default: false
+    },
+    last_login: {
+      type: Date
     }
-
   },
   { timestamps: true }
 );

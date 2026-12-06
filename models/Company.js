@@ -17,13 +17,12 @@ const companySchema = new mongoose.Schema(
         },
         owner_email: {
             type: String,
-            required: true,
-            
+            required: true
         },
         status: {
             type: String,
-            enum: ['active', 'inactive'],
-            default: 'active'
+            enum: ['pending', 'active', 'suspended', 'archived'],
+            default: 'pending'
         },
         address: {
             type: String,
@@ -38,8 +37,7 @@ const companySchema = new mongoose.Schema(
             required: true
         },
         logo: {
-            type: String,
-            required: true
+            type: String
         }
     }, { timestamps: true });
 
