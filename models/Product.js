@@ -23,26 +23,23 @@ const productSchema = new mongoose.Schema(
       required: true,
       trim: true
     },
-    // money is saved in halalas (12.50 SAR = 1250) so we never get decimal mistakes
-    cost_minor: {
+    // prices in SAR with decimals, like 12.50
+    cost: {
       type: Number,
       required: true,
-      min: 0,
-      validate: { validator: Number.isInteger, message: "cost_minor must be a whole number" }
+      min: 0
     },
-    price_minor: {
+    price: {
       type: Number,
       required: true,
-      min: 0,
-      validate: { validator: Number.isInteger, message: "price_minor must be a whole number" }
+      min: 0
     },
-    // tax in basis points: 15% = 1500
-    tax_rate_bps: {
+    // tax as a percent, 15 means 15%
+    tax_rate: {
       type: Number,
-      default: 1500,
+      default: 15,
       min: 0,
-      max: 10000,
-      validate: { validator: Number.isInteger, message: "tax_rate_bps must be a whole number" }
+      max: 100
     },
     // only the receive / adjust stock routes and checkout change this
     quantity: {
