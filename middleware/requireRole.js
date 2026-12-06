@@ -1,5 +1,5 @@
-// usage: requireRole("inventory_manager", "inventory_employee")
 function requireRole(...allowedRoles) {
+  // usage: requireRole("inventory_manager", "inventory_employee")
   return (req, res, next) => {
     // platform admin can do everything
     if (req.user.is_superuser) {
