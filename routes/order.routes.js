@@ -1,0 +1,169 @@
+const router = require("express").Router();
+const mongoose = require("mongoose");
+const Order = require("../models/Order");
+const Product = require("../models/Product");
+const StockMovement = require("../models/StockMovement");
+const verifyToken = require("../middleware/verifyToken");
+const loadUser = require("../middleware/loadUser");
+const requireCompany = require("../middleware/requireCompany");
+const requirePosAccess = require("../middleware/requirePosAccess");
+
+router.use(verifyToken, loadUser, requireCompany, requirePosAccess);
+
+router.get("/", async function (req, res) {
+    try {
+        const filter = { company_id: req.companyId };
+        if (!req.user.is_superuser && req.user.role.code !== "cashier_manager") {
+            filter.cashier_id = req.user._id;
+        }
+        const orders = await Order.find(filter);
+        res.status(200).json(orders);
+    } catch (err) {
+        res.status(400).json({ message: err.message });
+    }
+});
+router.get("/:id", async function (req, res) {
+    try {
+        const order = await Order.findById(req.params.id);
+        if (!order || String(order.company_id) !== String(req.companyId)) {
+            return res.status(400).json({ message: "Order not found." });
+        }
+        if (
+            !req.user.is_superuser &&
+            req.user.role.code !== "cashier_manager" &&
+            String(order.cashier_id) !== String(req.user._id)
+        ) {
+            return res.status(400).json({ message: "This is not your order." });
+        }
+        res.status(200).json(order);
+    } catch (err) {
+        res.status(400).json({ message: err.message });
+    }
+});
+
+router.post("/", async function (req, res) {
+    let order;
+    try {
+        const {
+            session_id,
+            order_items,
+            payment_method,
+            amount_tendered,
+        } = req.body;
+        const items = [];
+        const productIds = [];
+
+        let subtotal = 0;
+        let tax = 0;
+
+        for (let i = 0; i < order_items.length; i++) {
+            const { product_id, quantity } = order_items[i];
+            const product = await Product.findById(product_id);
+
+            if (
+                !product ||
+                !product.is_active ||
+                String(product.company_id) !== String(req.companyId) ||
+                product.quantity < quantity
+            ) {
+                return res.status(400).json({
+                    message: "Product unavailable or not enough stock.",
+                });
+            }
+
+            const id = String(product._id);
+
+            if (productIds.includes(id)) {
+                return res.status(400).json({
+                    message: "Use one line per product.",
+                });
+            }
+
+            productIds.push(id);
+
+            const amount = Math.round(product.price * 100) * quantity;
+            const itemTax = Math.round(amount * product.tax_rate / 100);
+
+            subtotal += amount;
+            tax += itemTax;
+
+            items.push({
+                product_id: product._id,
+                name: product.name,
+                sku: product.sku,
+                quantity: quantity,
+                price: product.price,
+                tax_rate: product.tax_rate,
+                line_subtotal: amount / 100,
+                line_tax: itemTax / 100,
+                line_total: (amount + itemTax) / 100,
+            });
+        }
+
+        const total = (subtotal + tax) / 100;
+
+        let paid = amount_tendered;
+
+        if (payment_method !== "cash") {
+            paid = total;
+        }
+
+        const orderId = new mongoose.Types.ObjectId();
+
+        order = await Order.create({
+            _id: orderId,
+            company_id: req.companyId,
+            cashier_id: req.user._id,
+            session_id: session_id,
+            order_items: items,
+            status: "completed",
+            currency: req.company.currency,
+            subtotal: subtotal / 100,
+            tax_total: tax / 100,
+            total_amount: total,
+            payment_method: payment_method,
+            amount_tendered: paid,
+            change_due: Math.round((paid - total) * 100) / 100,
+            receipt_number: "SALE-" + orderId,
+            receipt_header: req.company.name,
+            receipt_footer: req.company.receipt_footer,
+            paid_at: new Date(),
+        });
+
+        for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+
+            const product = await Product.findByIdAndUpdate(
+                item.product_id,
+                { $inc: { quantity: -item.quantity } },
+                { new: true },
+            ).where({
+                company_id: req.companyId,
+                is_active: true,
+                quantity: { $gte: item.quantity },
+            });
+
+            if (!product) {
+                throw new Error("Stock changed during checkout.");
+            }
+
+            await StockMovement.create({
+                company_id: req.companyId,
+                product_id: item.product_id,
+                order_id: order._id,
+                performed_by: req.user._id,
+                kind: "sale",
+                quantity_delta: -item.quantity,
+            });
+        }
+
+        res.status(201).json({
+            message: "Order created.",
+            order: order,
+        });
+    } catch (err) {
+        res.status(400).json({ message: err.message });
+    }
+});
+
+module.exports = router;

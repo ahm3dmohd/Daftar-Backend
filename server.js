@@ -15,7 +15,7 @@ const dashboardRoutes = require('./routes/dashboard.routes')
 const posRoutes = require('./routes/pos.routes.js')
 const roleRoutes = require('./routes/role.routes')
 const companyRoutes = require('./routes/company.routes')
-
+const orderRoutes = require('./routes/order.routes')
 
 
 // Middleware
@@ -31,13 +31,14 @@ app.use(morgan('dev'))
 
 // Routes
 app.use('/auth',authRoutes)
-app.use('/api/categories', categoryRoutes)
-app.use('/api/products', productRoutes)
-app.use('/api/stock-movements', stockMovementRoutes)
-app.use('/api/dashboard', dashboardRoutes)
-app.use('/api/pos', posRoutes)
-app.use('/api/roles', roleRoutes)
-app.use('/api/companies', companyRoutes)
+app.use('/categories', categoryRoutes)
+app.use('/products', productRoutes)
+app.use('/stock-movements', stockMovementRoutes)
+app.use('/dashboard', dashboardRoutes)
+app.use('/pos', posRoutes)
+app.use('/roles', roleRoutes)
+app.use('/companies', companyRoutes)
+app.use('/orders', orderRoutes)
 
 
 // connect to database and listen on Port 3000

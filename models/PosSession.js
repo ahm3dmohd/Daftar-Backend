@@ -1,43 +1,71 @@
-const moongoose = require('mongoose');
+const mongoose = require("mongoose");
 
-const PosSessionSchema = new moongoose.Schema({
-    company_id: {
-        type: moongoose.Schema.Types.ObjectId,
-        ref: 'Company',
-        required: true
-    },
-    open_by_id:{
-        type: moongoose.Schema.Types.ObjectId,
-        ref: 'User',
-        required: true
-    },
-    close_by_id:{
-        type: moongoose.Schema.Types.ObjectId,
-        ref: 'User',
-        required: true
-    },
-    status: {
-        type: String,
-        enum: ['opened', 'closed'],
-        required: true
-    },
-    opening_cash: {
-        type: Number,
-        required: true
-    },
-    closing_cash: {
-        type: Number,
-        required: true
-    },
-    opend_at:{
-        type: Date,
-        required: true
-    },
-    closed_at:{
-        type: Date,
-        required: true
-    }
+function isClosed() {
+    return this.status === "closed";
+}
 
-}, { timestamps: true });
+const posSessionSchema = new mongoose.Schema(
+    {
+        company_id: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Company",
+            required: true,
+        },
+        open_by_id: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            required: true,
+        },
+        close_by_id: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            required: isClosed,
+        },
+        status: {
+            type: String,
+            enum: ["opened", "closed"],
+            default: "opened",
+            required: true,
+        },
+        opening_cash: {
+            type: Number,
+            required: true,
+            min: 0,
+        },
+        closing_cash: {
+            type: Number,
+            required: isClosed,
+            min: 0,
+        },
+        opend_at: {
+            type: Date,
+            default: Date.now,
+            required: true,
+        },
+        closed_at: {
+            type: Date,
+            required: isClosed,
+        },
+        expected_cash: {
+            type: Number,
+            required: isClosed,
+            min: 0,
+        },
 
-module.exports = moongoose.model('PosSession', PosSessionSchema);
+        cash_difference: {
+            type: Number,
+            required: isClosed,
+        },
+    },
+    { timestamps: true },
+);
+
+posSessionSchema.index(
+    { company_id: 1, open_by_id: 1 },
+    {
+        unique: true,
+        partialFilterExpression: { status: "opened" },
+    },
+);
+
+module.exports = mongoose.model("PosSession", posSessionSchema);
