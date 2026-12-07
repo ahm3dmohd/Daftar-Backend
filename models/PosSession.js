@@ -37,7 +37,7 @@ const posSessionSchema = new mongoose.Schema(
             required: isClosed,
             min: 0,
         },
-        opend_at: {
+        opened_at: {
             type: Date,
             default: Date.now,
             required: true,
