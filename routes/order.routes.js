@@ -10,9 +10,10 @@ const requirePosAccess = require("../middleware/requirePosAccess");
 
 router.use(verifyToken, loadUser, requireCompany, requirePosAccess);
 
+// Get all active orders for the company, filtered by cashier if not superuser or cashier manager
 router.get("/", async function (req, res) {
     try {
-        const filter = { company_id: req.companyId };
+        const filter = { company_id: req.companyId , is_active: true };
         if (!req.user.is_superuser && req.user.role.code !== "cashier_manager") {
             filter.cashier_id = req.user._id;
         }
@@ -22,10 +23,11 @@ router.get("/", async function (req, res) {
         res.status(400).json({ message: err.message });
     }
 });
+// Get a specific active order by ID for the company, ensuring proper access rights
 router.get("/:id", async function (req, res) {
     try {
         const order = await Order.findById(req.params.id);
-        if (!order || String(order.company_id) !== String(req.companyId)) {
+        if (!order || String(order.company_id) !== String(req.companyId) || !order.is_active) {
             return res.status(400).json({ message: "Order not found." });
         }
         if (
@@ -35,12 +37,16 @@ router.get("/:id", async function (req, res) {
         ) {
             return res.status(400).json({ message: "This is not your order." });
         }
+        if (!order.is_active) {
+            return res.status(400).json({ message: "Order is no longer active." });
+        }
         res.status(200).json(order);
     } catch (err) {
         res.status(400).json({ message: err.message });
     }
 });
-
+// Create a new order for the company, ensuring proper stock and calculating totals
+// Deduct stock for each product and record stock movements
 router.post("/", async function (req, res) {
     let order;
     try {
@@ -166,4 +172,21 @@ router.post("/", async function (req, res) {
     }
 });
 
+// Archive an order by setting its is_active flag to false
+router.delete("/:id", async (req, res) => {
+    try {
+        const order = await Order.findOneAndUpdate(
+            { _id: req.params.id, company_id: req.companyId, is_active: true },
+            { is_active: false },
+        );
+
+        if (!order) {
+            return res.status(404).json({ message: "Order not found or already archived." });
+        }
+
+        res.status(200).json({ message: "Order archived.", order });
+    } catch (err) {
+        res.status(400).json({ message: err.message });
+    }
+});
 module.exports = router;
