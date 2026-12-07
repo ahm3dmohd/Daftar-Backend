@@ -54,7 +54,7 @@ router.post("/", async function (req, res) {
             status: "opened",
         });
 
-        if (existing.length) {
+        if (existing) {
             return res.status(400).json({
                 message: "You already have an open session.",
             });
@@ -115,7 +115,7 @@ router.post("/:id/close", async function (req, res) {
                 expected_cash: expected / 100,
                 cash_difference: (counted - expected) / 100,
             },
-            { new: true, runValidators: true },
+            { runValidators: true },
         );
 
         res.status(200).json(closed);
