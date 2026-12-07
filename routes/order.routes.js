@@ -30,16 +30,6 @@ router.get("/:id", async function (req, res) {
         if (!order || String(order.company_id) !== String(req.companyId) || !order.is_active) {
             return res.status(400).json({ message: "Order not found." });
         }
-        if (
-            !req.user.is_superuser &&
-            req.user.role.code !== "cashier_manager" &&
-            String(order.cashier_id) !== String(req.user._id)
-        ) {
-            return res.status(400).json({ message: "This is not your order." });
-        }
-        if (!order.is_active) {
-            return res.status(400).json({ message: "Order is no longer active." });
-        }
         res.status(200).json(order);
     } catch (err) {
         res.status(400).json({ message: err.message });
@@ -65,18 +55,6 @@ router.post("/", async function (req, res) {
         for (let i = 0; i < order_items.length; i++) {
             const { product_id, quantity } = order_items[i];
             const product = await Product.findById(product_id);
-
-            if (
-                !product ||
-                !product.is_active ||
-                String(product.company_id) !== String(req.companyId) ||
-                product.quantity < quantity
-            ) {
-                return res.status(400).json({
-                    message: "Product unavailable or not enough stock.",
-                });
-            }
-
             const id = String(product._id);
 
             if (productIds.includes(id)) {
@@ -84,15 +62,11 @@ router.post("/", async function (req, res) {
                     message: "Use one line per product.",
                 });
             }
-
             productIds.push(id);
-
             const amount = Math.round(product.price * 100) * quantity;
             const itemTax = Math.round(amount * product.tax_rate / 100);
-
             subtotal += amount;
             tax += itemTax;
-
             items.push({
                 product_id: product._id,
                 name: product.name,
@@ -105,17 +79,12 @@ router.post("/", async function (req, res) {
                 line_total: (amount + itemTax) / 100,
             });
         }
-
         const total = (subtotal + tax) / 100;
-
         let paid = amount_tendered;
-
         if (payment_method !== "cash") {
             paid = total;
         }
-
         const orderId = new mongoose.Types.ObjectId();
-
         order = await Order.create({
             _id: orderId,
             company_id: req.companyId,
@@ -130,29 +99,21 @@ router.post("/", async function (req, res) {
             payment_method: payment_method,
             amount_tendered: paid,
             change_due: Math.round((paid - total) * 100) / 100,
-            receipt_number: "SALE-" + orderId,
+            receipt_number: "SALE-" + Math.random().toString(36).substring(2, 10),
             receipt_header: req.company.name,
             receipt_footer: req.company.receipt_footer,
             paid_at: new Date(),
         });
-
         for (let i = 0; i < items.length; i++) {
             const item = items[i];
-
             const product = await Product.findByIdAndUpdate(
                 item.product_id,
                 { $inc: { quantity: -item.quantity } },
-                { new: true },
             ).where({
                 company_id: req.companyId,
                 is_active: true,
                 quantity: { $gte: item.quantity },
             });
-
-            if (!product) {
-                throw new Error("Stock changed during checkout.");
-            }
-
             await StockMovement.create({
                 company_id: req.companyId,
                 product_id: item.product_id,
@@ -162,7 +123,6 @@ router.post("/", async function (req, res) {
                 quantity_delta: -item.quantity,
             });
         }
-
         res.status(201).json({
             message: "Order created.",
             order: order,
@@ -176,14 +136,9 @@ router.post("/", async function (req, res) {
 router.delete("/:id", async (req, res) => {
     try {
         const order = await Order.findOneAndUpdate(
-            { _id: req.params.id, company_id: req.companyId, is_active: true },
+            { _id: req.params.id, company_id: req.companyId },
             { is_active: false },
         );
-
-        if (!order) {
-            return res.status(404).json({ message: "Order not found or already archived." });
-        }
-
         res.status(200).json({ message: "Order archived.", order });
     } catch (err) {
         res.status(400).json({ message: err.message });
