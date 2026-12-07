@@ -14,6 +14,7 @@ const stockMovementRoutes = require('./routes/stockMovement.routes')
 const dashboardRoutes = require('./routes/dashboard.routes')
 const posRoutes = require('./routes/pos.routes.js')
 const roleRoutes = require('./routes/role.routes')
+const companyRoutes = require('./routes/company.routes')
 
 
 
@@ -36,6 +37,7 @@ app.use('/api/stock-movements', stockMovementRoutes)
 app.use('/api/dashboard', dashboardRoutes)
 app.use('/api/pos', posRoutes)
 app.use('/api/roles', roleRoutes)
+app.use('/api/companies', companyRoutes)
 
 
 // connect to database and listen on Port 3000
