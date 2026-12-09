@@ -17,6 +17,7 @@ const posRoutes = require('./routes/pos.routes.js')
 const roleRoutes = require('./routes/role.routes')
 const companyRoutes = require('./routes/company.routes')
 const orderRoutes = require('./routes/order.routes')
+const employeeRoutes = require('./routes/employee.routes')
 
 
 // Middleware
@@ -41,6 +42,7 @@ app.use('/pos', posRoutes)
 app.use('/roles', roleRoutes)
 app.use('/companies', companyRoutes)
 app.use('/orders', orderRoutes)
+app.use('/employees', employeeRoutes)
 
 // unknown URL
 app.use((req, res) => {
