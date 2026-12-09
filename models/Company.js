@@ -38,6 +38,11 @@ const companySchema = new mongoose.Schema(
         },
         logo: {
             type: String
+        },
+        // last receipt number used, checkout adds 1 to it
+        receipt_seq: {
+            type: Number,
+            default: 0
         }
     }, { timestamps: true });
 

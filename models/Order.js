@@ -27,14 +27,8 @@ const orderSchema = new mongoose.Schema(
         },
         status: {
             type: String,
-            enum: [
-                "pending",
-                "processing",
-                "review",
-                "completed",
-                "canceled",
-            ],
-            default: "pending",
+            enum: ["completed", "canceled"],
+            default: "completed",
             required: true,
         },
         currency: {
@@ -80,10 +74,6 @@ const orderSchema = new mongoose.Schema(
             default: "",
         },
 
-        checkout_error: {
-            type: String,
-            default: "",
-        },
         is_active: {
             type: Boolean,
             default: true,
@@ -167,5 +157,9 @@ orderSchema.index(
         },
     },
 );
+
+// order list per cashier, and adding up a session's cash when it closes
+orderSchema.index({ company_id: 1, cashier_id: 1, createdAt: -1 });
+orderSchema.index({ session_id: 1, payment_method: 1, status: 1 });
 
 module.exports = mongoose.model("Order", orderSchema);

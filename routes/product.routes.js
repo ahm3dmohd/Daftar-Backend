@@ -12,16 +12,24 @@ const validateObjectId = require("../middleware/validateObjectId");
 // all product routes need a logged in user inside a company
 router.use(verifyToken, loadUser, requireCompany);
 
+// cashiers should not see what the shop paid for a product
+function hideCost(req) {
+  const isCashier = !req.user.is_superuser && req.user.role && req.user.role.code.startsWith("cashier");
+  return isCashier ? "-cost" : "";
+}
+
 // list or search active products (all roles), e.g. /api/products?search=milk
 router.get("/", async (req, res) => {
   try {
     const filter = { company_id: req.companyId, is_active: true };
 
-    if (req.query.search) {
-      filter.name = { $regex: req.query.search, $options: "i" };
+    if (typeof req.query.search === "string") {
+      // escape symbols like ( or * so they are searched as normal text
+      const text = req.query.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      filter.name = { $regex: text, $options: "i" };
     }
 
-    const products = await Product.find(filter).populate("category_id", "name");
+    const products = await Product.find(filter).select(hideCost(req)).populate("category_id", "name");
     res.status(200).json(products);
   } catch (err) {
     console.error(err);
@@ -33,7 +41,7 @@ router.get("/", async (req, res) => {
 router.post("/", requireRole("inventory_manager"), async (req, res) => {
   try {
     // the category must belong to this company
-    const category = await Category.findOne({ _id: req.body.category_id, company_id: req.companyId });
+    const category = await Category.findOne({ _id: req.body.category_id, company_id: req.companyId, is_active: true });
     if (!category) {
       return res.status(400).json({ message: "Category not found." });
     }
@@ -60,6 +68,7 @@ router.post("/", requireRole("inventory_manager"), async (req, res) => {
 router.get("/:id", validateObjectId, async (req, res) => {
   try {
     const product = await Product.findOne({ _id: req.params.id, company_id: req.companyId })
+      .select(hideCost(req))
       .populate("category_id", "name");
     if (!product) {
       return res.status(404).json({ message: "Product not found." });
@@ -123,7 +132,7 @@ router.post("/:id/receive", validateObjectId, requireRole("inventory_employee", 
   try {
     session.startTransaction();
 
-    const product = await Product.findOne({ _id: req.params.id, company_id: req.companyId }).session(session);
+    const product = await Product.findOne({ _id: req.params.id, company_id: req.companyId, is_active: true }).session(session);
     if (!product) {
       await session.abortTransaction();
       return res.status(404).json({ message: "Product not found." });

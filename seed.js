@@ -7,6 +7,8 @@ const User = require("./models/User");
 const Category = require("./models/Category");
 const Product = require("./models/Product");
 const StockMovement = require("./models/StockMovement");
+const Order = require("./models/Order");
+const PosSession = require("./models/PosSession");
 
 // every seeded user gets this password
 const PASSWORD = "password123";
@@ -16,6 +18,8 @@ async function seed() {
   console.log("Connected to", mongoose.connection.name);
 
   // WARNING: this wipes these collections, only run it on your dev database
+  await Order.deleteMany({});
+  await PosSession.deleteMany({});
   await StockMovement.deleteMany({});
   await Product.deleteMany({});
   await Category.deleteMany({});
