@@ -84,6 +84,10 @@ const orderSchema = new mongoose.Schema(
             type: String,
             default: "",
         },
+        is_active: {
+            type: Boolean,
+            default: true,
+        },
         receipt_header: {
             type: String,
             required: isCompleted,
