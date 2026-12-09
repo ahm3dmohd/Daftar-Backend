@@ -9,8 +9,7 @@ const validateObjectId = require("../middleware/validateObjectId");
 
 const adminOnly = [verifyToken, loadUser, requireSuperuser];
 
-router.post("/", adminOnly, async (req, res) => {
-  try {
+router.post("/", async (req, res) => {  try {
     const company = await Company.create({
       name: req.body.name,
       company_code: req.body.company_code,
