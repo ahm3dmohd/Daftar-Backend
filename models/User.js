@@ -5,7 +5,6 @@ const userSchema = new mongoose.Schema(
     username: {
       type: String,
       required: true,
-      unique: true,
       trim: true,
       lowercase:true
     },
@@ -58,6 +57,7 @@ userSchema.set("toJSON", {
     delete returnedObject.hashedPassword;
   },
 });
+userSchema.index({ company_id: 1, username: 1 }, { unique: true });
 
 const User = mongoose.model("User", userSchema);
 

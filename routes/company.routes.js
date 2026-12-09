@@ -35,7 +35,15 @@ router.post("/", async (req, res) => {
     res.status(400).json({ message: err.message });
   }
 });
-
+router.get("/public", async (req, res) => {
+  try {
+    const companies = await Company.find({ status: "active" }).select("name").sort({ name: 1 });
+    res.status(200).json(companies);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Internal Server Error" });
+  }
+});
 const adminOnly = [verifyToken, loadUser, requireRole()];
 
 router.get("/", adminOnly, async (req, res) => {
