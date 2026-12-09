@@ -7,6 +7,8 @@ const verifyToken = require("../middleware/verifyToken");
 const loadUser = require("../middleware/loadUser");
 const requireCompany = require("../middleware/requireCompany");
 const requirePosAccess = require("../middleware/requirePosAccess");
+const validateObjectId = require("../middleware/validateObjectId");
+const buildReceipt = require("../utils/receiptPdf");
 
 router.use(verifyToken, loadUser, requireCompany, requirePosAccess);
 
@@ -144,4 +146,28 @@ router.delete("/:id", async (req, res) => {
         res.status(400).json({ message: err.message });
     }
 });
+
+// Download a PDF receipt for a completed order
+router.get("/:id/receipt", validateObjectId, async function (req, res) {
+    try {
+        const filter = { _id: req.params.id, company_id: req.companyId };
+        // cashiers can only print their own receipts, same rule as GET /orders
+        if (!req.user.is_superuser && req.user.role.code !== "cashier_manager") {
+            filter.cashier_id = req.user._id;
+        }
+        const order = await Order.findOne(filter).populate("cashier_id", "username");
+        if (!order) {
+            return res.status(404).json({ message: "Order not found." });
+        }
+        if (order.status !== "completed") {
+            return res.status(400).json({ message: "Order is not completed yet." });
+        }
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Disposition", "inline; filename=receipt-" + order.receipt_number + ".pdf");
+        buildReceipt(order, res);
+    } catch (err) {
+        res.status(400).json({ message: err.message });
+    }
+});
+
 module.exports = router;
