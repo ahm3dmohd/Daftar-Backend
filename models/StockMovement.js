@@ -46,6 +46,7 @@ const stockMovementSchema = new mongoose.Schema(
 
 // history page lists newest movements first for one company
 stockMovementSchema.index({ company_id: 1, createdAt: -1 });
+stockMovementSchema.index({ company_id: 1, product_id: 1 });
 
 const StockMovement = mongoose.model("StockMovement", stockMovementSchema);
 module.exports = StockMovement;

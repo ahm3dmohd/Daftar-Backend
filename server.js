@@ -5,6 +5,7 @@ const app = express() // creates a express application
 const dotenv = require("dotenv").config() //this allows me to use my .env values in this file
 const morgan = require('morgan')
 const cors = require('cors')
+const { standardLimiter } = require('./middleware/rateLimiters')
 
 // Routes Import
 const authRoutes = require('./routes/auth.routes')
@@ -26,6 +27,7 @@ app.use(
 );
 app.use(express.json())
 app.use(morgan('dev'))
+app.use(standardLimiter)
 
 
 
@@ -39,6 +41,17 @@ app.use('/pos', posRoutes)
 app.use('/roles', roleRoutes)
 app.use('/companies', companyRoutes)
 app.use('/orders', orderRoutes)
+
+// unknown URL
+app.use((req, res) => {
+    res.status(404).json({ message: "Route not found." })
+})
+
+// anything that crashed, including bad JSON in the body
+app.use((err, req, res, next) => {
+    console.error(err)
+    res.status(err.status || 500).json({ message: err.status ? err.message : "Internal Server Error" })
+})
 
 
 // connect to database and listen on Port 3000

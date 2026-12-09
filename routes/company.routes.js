@@ -4,12 +4,12 @@ const Company = require("../models/Company");
 const Role = require("../models/Role");
 const verifyToken = require("../middleware/verifyToken");
 const loadUser = require("../middleware/loadUser");
-const requireRole = require("../middleware/requireRole");
+const requireSuperuser = require("../middleware/requireSuperuser");
 const validateObjectId = require("../middleware/validateObjectId");
 
+const adminOnly = [verifyToken, loadUser, requireSuperuser];
 
-
-router.post("/", async (req, res) => {
+router.post("/", adminOnly, async (req, res) => {
   try {
     const company = await Company.create({
       name: req.body.name,
@@ -22,19 +22,27 @@ router.post("/", async (req, res) => {
       logo: req.body.logo
     });
 
-    await Role.insertMany([
-      { company_id: company._id, name: "Cashier", code: "cashier" },
-      { company_id: company._id, name: "Cashier Manager", code: "cashier_manager" },
-      { company_id: company._id, name: "Inventory Employee", code: "inventory_employee" },
-      { company_id: company._id, name: "Inventory Manager", code: "inventory_manager" }
-    ]);
+    // every company gets the same 4 roles
+    try {
+      await Role.insertMany([
+        { company_id: company._id, name: "Cashier", code: "cashier" },
+        { company_id: company._id, name: "Cashier Manager", code: "cashier_manager" },
+        { company_id: company._id, name: "Inventory Employee", code: "inventory_employee" },
+        { company_id: company._id, name: "Inventory Manager", code: "inventory_manager" }
+      ]);
+    } catch (err) {
+      // a company without roles can't be used, so remove it again
+      await Company.deleteOne({ _id: company._id });
+      throw err;
+    }
 
-     res.status(201).json(company);
+    res.status(201).json(company);
   } catch (err) {
     console.error(err);
     res.status(400).json({ message: err.message });
   }
 });
+
 router.get("/public", async (req, res) => {
   try {
     const companies = await Company.find({ status: "active" }).select("name").sort({ name: 1 });
@@ -44,8 +52,6 @@ router.get("/public", async (req, res) => {
     res.status(500).json({ message: "Internal Server Error" });
   }
 });
-const adminOnly = [verifyToken, loadUser, requireRole()];
-
 router.get("/", adminOnly, async (req, res) => {
   try {
     const companies = await Company.find();
@@ -56,7 +62,7 @@ router.get("/", adminOnly, async (req, res) => {
   }
 });
 
-router.get("/:id", validateObjectId, adminOnly, async (req, res) => {
+router.get("/:id", adminOnly, validateObjectId, async (req, res) => {
   try {
     const company = await Company.findById(req.params.id);
     if (!company) {
@@ -69,7 +75,7 @@ router.get("/:id", validateObjectId, adminOnly, async (req, res) => {
   }
 });
 
-router.patch("/:id", validateObjectId, adminOnly, async (req, res) => {
+router.patch("/:id", adminOnly, validateObjectId, async (req, res) => {
   try {
     const company = await Company.findById(req.params.id);
     if (!company) {
@@ -93,7 +99,7 @@ router.patch("/:id", validateObjectId, adminOnly, async (req, res) => {
   }
 });
 
-router.patch("/:id/status", validateObjectId, adminOnly, async (req, res) => {
+router.patch("/:id/status", adminOnly, validateObjectId, async (req, res) => {
   try {
     if (req.body.status !== "active" && req.body.status !== "suspended") {
       return res.status(400).json({ message: "Status must be active or suspended." });
@@ -113,7 +119,7 @@ router.patch("/:id/status", validateObjectId, adminOnly, async (req, res) => {
   }
 });
 
-router.delete("/:id", validateObjectId, adminOnly, async (req, res) => {
+router.delete("/:id", adminOnly, validateObjectId, async (req, res) => {
   try {
     const company = await Company.findById(req.params.id);
     if (!company) {
@@ -129,7 +135,7 @@ router.delete("/:id", validateObjectId, adminOnly, async (req, res) => {
   }
 });
 
-router.post("/:id/select", validateObjectId, adminOnly, async (req, res) => {
+router.post("/:id/select", adminOnly, validateObjectId, async (req, res) => {
   try {
     const company = await Company.findById(req.params.id);
     if (!company) {
