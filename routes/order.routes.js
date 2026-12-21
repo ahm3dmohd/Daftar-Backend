@@ -12,6 +12,7 @@ const requirePosAccess = require("../middleware/requirePosAccess");
 const requireRole = require("../middleware/requireRole");
 const validateObjectId = require("../middleware/validateObjectId");
 const buildReceipt = require("../utils/receiptPdf");
+const { getCurrencyDigits, validCash } = require("../utils/money");
 
 router.use(verifyToken, loadUser, requireCompany, requirePosAccess);
 
@@ -55,18 +56,28 @@ router.post("/", async function (req, res) {
         return res.status(400).json({ message: "The cart is empty." });
     }
 
+    const factor = 10 ** getCurrencyDigits(req.company.currency);
+    if (payment_method === "cash" && !validCash(amount_tendered, req.company.currency)) {
+        return res.status(400).json({ message: "Enter a valid cash payment amount." });
+    }
+
     const session = await mongoose.startSession();
     try {
         let order;
 
         await session.withTransaction(async () => {
             // the till must be open and belong to this cashier
-            const till = await PosSession.findOne({
-                _id: session_id,
-                company_id: req.companyId,
-                open_by_id: req.user._id,
-                status: "opened",
-            }).session(session);
+            // Updating the till also prevents closing from missing this sale.
+            const till = await PosSession.findOneAndUpdate(
+                {
+                    _id: session_id,
+                    company_id: req.companyId,
+                    open_by_id: req.user._id,
+                    status: "opened",
+                },
+                { $inc: { __v: 1 } },
+                { session, returnDocument: "after" },
+            );
             if (!till) {
                 throw new Error("Open a POS session first.");
             }
@@ -101,8 +112,8 @@ router.post("/", async function (req, res) {
                     throw new Error("Product not found or not enough stock.");
                 }
 
-                // money is worked out in halalas (cents) so it rounds cleanly
-                const amount = Math.round(product.price * 100) * quantity;
+                // Work in the currency's smallest unit (fils for BHD).
+                const amount = Math.round(product.price * factor) * quantity;
                 const itemTax = Math.round((amount * product.tax_rate) / 100);
                 subtotal += amount;
                 tax += itemTax;
@@ -114,13 +125,13 @@ router.post("/", async function (req, res) {
                     quantity: quantity,
                     price: product.price,
                     tax_rate: product.tax_rate,
-                    line_subtotal: amount / 100,
-                    line_tax: itemTax / 100,
-                    line_total: (amount + itemTax) / 100,
+                    line_subtotal: amount / factor,
+                    line_tax: itemTax / factor,
+                    line_total: (amount + itemTax) / factor,
                 });
             }
 
-            const total = (subtotal + tax) / 100;
+            const total = (subtotal + tax) / factor;
             let paid = Number(amount_tendered);
             if (payment_method !== "cash") {
                 paid = total;
@@ -146,12 +157,12 @@ router.post("/", async function (req, res) {
                         order_items: items,
                         status: "completed",
                         currency: req.company.currency,
-                        subtotal: subtotal / 100,
-                        tax_total: tax / 100,
+                        subtotal: subtotal / factor,
+                        tax_total: tax / factor,
                         total_amount: total,
                         payment_method: payment_method,
                         amount_tendered: paid,
-                        change_due: Math.round((paid - total) * 100) / 100,
+                        change_due: (Math.round(paid * factor) - subtotal - tax) / factor,
                         receipt_number: "SALE-" + String(company.receipt_seq).padStart(6, "0"),
                         receipt_header: req.company.name,
                         receipt_footer: req.company.receipt_footer,
