@@ -1,4 +1,5 @@
 require("dotenv").config();
+const dns = require("node:dns");
 const mongoose = require("mongoose");
 const bcrypt = require("bcrypt");
 const Company = require("./models/Company");
@@ -7,101 +8,313 @@ const User = require("./models/User");
 const Category = require("./models/Category");
 const Product = require("./models/Product");
 const StockMovement = require("./models/StockMovement");
-const Order = require("./models/Order");
-const PosSession = require("./models/PosSession");
 
-// every seeded user gets this password
-const PASSWORD = "password123";
+const stores = [
+  {
+    code: "TEST_A",
+    name: "Role Test A",
+    prefix: "A",
+    status: "active",
+  },
+  {
+    code: "TEST_B",
+    name: "Role Test B",
+    prefix: "B",
+    status: "active",
+  },
+  {
+    code: "TEST_ROLE",
+    name: "Role Test Inactive Role",
+    prefix: "R",
+    status: "active",
+  },
+  {
+    code: "TEST_SUSPENDED",
+    name: "Role Test Suspended",
+    prefix: "S",
+    status: "suspended",
+  },
+];
+
+const roleData = [
+  { code: "cashier", name: "Cashier" },
+  { code: "cashier_manager", name: "Cashier Manager" },
+  { code: "inventory_employee", name: "Inventory Employee" },
+  { code: "inventory_manager", name: "Inventory Manager" },
+];
+
+const staffData = [
+  { username: "cashier", role: "cashier", pos: true, active: true },
+  { username: "cashier2", role: "cashier", pos: true, active: true },
+  {
+    username: "cashiermanager",
+    role: "cashier_manager",
+    pos: true,
+    active: true,
+  },
+  {
+    username: "inventory",
+    role: "inventory_employee",
+    pos: false,
+    active: true,
+  },
+  {
+    username: "inventorymanager",
+    role: "inventory_manager",
+    pos: false,
+    active: true,
+  },
+  { username: "posdisabled", role: "cashier", pos: false, active: true },
+  { username: "inactive", role: "cashier", pos: true, active: false },
+  { username: "norole", role: null, pos: true, active: true },
+];
+
+const productData = [
+  {
+    category: "DRK",
+    sku: "DRK-001",
+    name: "Water 600ml",
+    cost: 0.1,
+    price: 0.25,
+    quantity: 20,
+    tax_rate: 0,
+    active: true,
+  },
+  {
+    category: "DRK",
+    sku: "DRK-002",
+    name: "Orange Juice",
+    cost: 0.5,
+    price: 1,
+    quantity: 4,
+    tax_rate: 0,
+    active: true,
+  },
+  {
+    category: "DRK",
+    sku: "DRK-003",
+    name: "Cola Can",
+    cost: 0.25,
+    price: 0.75,
+    quantity: 0,
+    tax_rate: 0,
+    active: true,
+  },
+  {
+    category: "SNK",
+    sku: "SNK-001",
+    name: "Potato Chips",
+    cost: 0.2,
+    price: 0.5,
+    quantity: 15,
+    tax_rate: 0,
+    active: true,
+  },
+  {
+    category: "SNK",
+    sku: "SNK-002",
+    name: "Chocolate Bar",
+    cost: 0.3,
+    price: 0.6,
+    quantity: 10,
+    tax_rate: 10,
+    active: true,
+  },
+  {
+    category: "SNK",
+    sku: "SNK-003",
+    name: "Archived Biscuits",
+    cost: 0.2,
+    price: 0.4,
+    quantity: 8,
+    tax_rate: 0,
+    active: false,
+  },
+];
 
 async function seed() {
-  await mongoose.connect(process.env.MONGODB_URI);
-  console.log("Connected to", mongoose.connection.name);
+  if (!process.env.MONGODB_URI) {
+    throw new Error("Set MONGODB_URI in .env first.");
+  }
 
-  // WARNING: this wipes these collections, only run it on your dev database
-  await Order.deleteMany({});
-  await PosSession.deleteMany({});
-  await StockMovement.deleteMany({});
-  await Product.deleteMany({});
-  await Category.deleteMany({});
-  await User.deleteMany({});
-  await Role.deleteMany({});
-  await Company.deleteMany({});
+  dns.setServers(["8.8.8.8", "1.1.1.1"]);
 
-  const company = await Company.create({
-    name: "Daftar Demo Store",
-    company_code: "DEMO",
-    owner_name: "Demo Owner",
-    owner_email: "owner@demo.com",
-    status: "active",
-    address: "Riyadh, Saudi Arabia",
-    currency: "SAR",
-    receipt_footer: "Thank you for shopping with us!",
-    logo: "https://placehold.co/200x200?text=Daftar"
-  });
+  try {
+    await mongoose.connect(process.env.MONGODB_URI);
 
-  // the 4 fixed roles every company has
-  const roles = await Role.insertMany([
-    { company_id: company._id, name: "Cashier", code: "cashier" },
-    { company_id: company._id, name: "Cashier Manager", code: "cashier_manager" },
-    { company_id: company._id, name: "Inventory Employee", code: "inventory_employee" },
-    { company_id: company._id, name: "Inventory Manager", code: "inventory_manager" }
-  ]);
+    const hashedPassword = await bcrypt.hash("admin", 12);
 
-  // find a role by its code, e.g. roleId("cashier")
-  const roleId = (code) => roles.find((role) => role.code === code)._id;
+    // Separate test admins, without changing your existing admin account.
+    for (const username of ["testadmin", "testadminnopos"]) {
+      const existing = await User.findOne({
+        username,
+        company_id: null,
+      });
 
-  const hashedPassword = await bcrypt.hash(PASSWORD, 12);
+      if (existing && !existing.is_superuser) {
+        throw new Error(
+          username + " already belongs to a non-admin account."
+        );
+      }
 
-  const users = await User.insertMany([
-    // platform admin has no company and no role
-    { username: "admin", first_name: "Platform", last_name: "Admin", email: "admin@daftar.com", hashedPassword, is_superuser: true, pos_enabled: true },
-    { username: "cashier", first_name: "Sara", last_name: "Cashier", email: "cashier@demo.com", hashedPassword, company_id: company._id, role: roleId("cashier"), pos_enabled: true },
-    { username: "cashiermanager", first_name: "Omar", last_name: "Manager", email: "cashiermanager@demo.com", hashedPassword, company_id: company._id, role: roleId("cashier_manager"), pos_enabled: true },
-    { username: "inventory", first_name: "Khalid", last_name: "Stock", email: "inventory@demo.com", hashedPassword, company_id: company._id, role: roleId("inventory_employee") },
-    { username: "inventorymanager", first_name: "Noura", last_name: "Stock", email: "inventorymanager@demo.com", hashedPassword, company_id: company._id, role: roleId("inventory_manager") }
-  ]);
+      if (!existing) {
+        await User.create({
+          username,
+          hashedPassword,
+          first_name: "Platform",
+          last_name: "Tester",
+          email: username + "@daftar.test",
+          company_id: null,
+          role: null,
+          is_superuser: true,
+          is_active: true,
+          pos_enabled: username === "testadmin",
+        });
+      }
+    }
 
-  const inventoryManager = users.find((user) => user.username === "inventorymanager");
+    for (const store of stores) {
+      let company = await Company.findOne({
+        company_code: store.code,
+      });
 
-  const categories = await Category.insertMany([
-    { company_id: company._id, name: "Drinks", code: "DRK" },
-    { company_id: company._id, name: "Snacks", code: "SNK" },
-    { company_id: company._id, name: "Dairy", code: "DRY" }
-  ]);
+      if (!company) {
+        company = await Company.create({
+          name: store.name,
+          company_code: store.code,
+          owner_name: "Test Owner",
+          owner_email: "owner@" + store.code.toLowerCase() + ".daftar.test",
+          status: store.status,
+          address: "Test address",
+          currency: "BHD",
+          receipt_footer: "Thank you from " + store.name,
+          logo: "",
+        });
+      }
 
-  const categoryId = (code) => categories.find((category) => category.code === code)._id;
+      const roles = {};
 
-  const products = await Product.insertMany([
-    { company_id: company._id, category_id: categoryId("DRK"), sku: "DRK-001", name: "Water 600ml", cost: 0.5, price: 1, quantity: 120, reorder_level: 24 },
-    { company_id: company._id, category_id: categoryId("DRK"), sku: "DRK-002", name: "Orange Juice 1L", cost: 4.25, price: 7.5, quantity: 30, reorder_level: 10 },
-    { company_id: company._id, category_id: categoryId("DRK"), sku: "DRK-003", name: "Cola Can", cost: 1.2, price: 2.5, quantity: 8, reorder_level: 12 },
-    { company_id: company._id, category_id: categoryId("SNK"), sku: "SNK-001", name: "Potato Chips", cost: 1.75, price: 3, quantity: 45, reorder_level: 10 },
-    { company_id: company._id, category_id: categoryId("SNK"), sku: "SNK-002", name: "Chocolate Bar", cost: 2, price: 3.5, quantity: 4, reorder_level: 10 },
-    { company_id: company._id, category_id: categoryId("DRY"), sku: "DRY-001", name: "Fresh Milk 1L", cost: 4.5, price: 6.75, quantity: 20, reorder_level: 8 },
-    { company_id: company._id, category_id: categoryId("DRY"), sku: "DRY-002", name: "Laban 500ml", cost: 1.8, price: 3.25, quantity: 0, reorder_level: 6 }
-  ]);
+      for (const item of roleData) {
+        let role = await Role.findOne({
+          company_id: company._id,
+          code: item.code,
+        });
 
-  // starting stock gets a history record too, so the numbers add up
-  const movements = products
-    .filter((product) => product.quantity > 0)
-    .map((product) => ({
-      company_id: company._id,
-      product_id: product._id,
-      performed_by: inventoryManager._id,
-      kind: "receipt",
-      quantity_delta: product.quantity,
-      reason: "Opening stock"
-    }));
-  await StockMovement.insertMany(movements);
+        if (!role) {
+          role = await Role.create({
+            company_id: company._id,
+            name: item.name,
+            code: item.code,
+            is_active: !(
+              store.code === "TEST_ROLE" &&
+              item.code === "cashier"
+            ),
+          });
+        }
 
-  console.log(`Seeded 1 company, ${roles.length} roles, ${users.length} users, ${categories.length} categories, ${products.length} products.`);
-  console.log(`Log in with any username (admin, cashier, cashiermanager, inventory, inventorymanager) and password "${PASSWORD}".`);
+        roles[item.code] = role._id;
+      }
 
-  await mongoose.disconnect();
+      const users = {};
+
+      for (const item of staffData) {
+        let user = await User.findOne({
+          company_id: company._id,
+          username: item.username,
+        });
+
+        if (!user) {
+          user = await User.create({
+            company_id: company._id,
+            username: item.username,
+            first_name: store.prefix,
+            last_name: item.username,
+            email:
+              item.username +
+              "@" +
+              store.code.toLowerCase() +
+              ".daftar.test",
+            hashedPassword,
+            role: item.role ? roles[item.role] : null,
+            is_superuser: false,
+            is_active: item.active,
+            pos_enabled: item.pos,
+          });
+        }
+
+        users[item.username] = user;
+      }
+
+      const categories = {};
+
+      for (const item of [
+        { code: "DRK", name: "Drinks" },
+        { code: "SNK", name: "Snacks" },
+      ]) {
+        let category = await Category.findOne({
+          company_id: company._id,
+          code: item.code,
+        });
+
+        if (!category) {
+          category = await Category.create({
+            company_id: company._id,
+            name: item.name,
+            code: item.code,
+            is_active: true,
+          });
+        }
+
+        categories[item.code] = category._id;
+      }
+
+      for (const item of productData) {
+        const existing = await Product.findOne({
+          company_id: company._id,
+          sku: item.sku,
+        });
+
+        if (existing) continue;
+
+        const product = await Product.create({
+          company_id: company._id,
+          category_id: categories[item.category],
+          sku: item.sku,
+          name: store.prefix + " - " + item.name,
+          cost: item.cost,
+          price: item.price,
+          quantity: item.quantity,
+          reorder_level: 5,
+          tax_rate: item.tax_rate,
+          is_active: item.active,
+        });
+
+        if (product.quantity > 0) {
+          await StockMovement.create({
+            company_id: company._id,
+            product_id: product._id,
+            performed_by: users.inventorymanager._id,
+            kind: "receipt",
+            quantity_delta: product.quantity,
+            reason: "Opening test stock",
+          });
+        }
+      }
+
+      console.log("Ready: " + company.name);
+    }
+
+    console.log("Test seed complete. New test accounts use password: admin");
+    console.log("Platform usernames: testadmin, testadminnopos");
+    console.log(
+      "Existing records, stock, orders and receipt counters were preserved."
+    );
+  } finally {
+    await mongoose.disconnect();
+  }
 }
 
-seed().catch(async (err) => {
-  console.error(err);
-  await mongoose.disconnect();
-  process.exit(1);
+seed().catch(function (error) {
+  console.error(error.message);
+  process.exitCode = 1;
 });
