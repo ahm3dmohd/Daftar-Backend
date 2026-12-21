@@ -1,4 +1,6 @@
 require("dotenv").config();
+
+const dns = require("node:dns");
 const mongoose = require("mongoose");
 const bcrypt = require("bcrypt");
 const Company = require("./models/Company");
@@ -10,98 +12,238 @@ const StockMovement = require("./models/StockMovement");
 const Order = require("./models/Order");
 const PosSession = require("./models/PosSession");
 
-// every seeded user gets this password
-const PASSWORD = "password123";
+// Real menu names; prices, costs, tax, stock and branch details are demo data.
+// References: McDonald's Bahrain, and the KFC/Jasmi's Bahrain delivery menus.
+// Three-decimal prices test BHD calculations. Sold-out and archived items test filtering.
+const menus = {
+  mcdonalds: [
+    { category: "BURGER", sku: "BIG-MAC", name: "Big Mac", cost: 1.200, price: 2.555, quantity: 40 },
+    { category: "BURGER", sku: "MCROYALE", name: "McRoyale", cost: 1.100, price: 2.450, quantity: 25 },
+    { category: "CHICKEN", sku: "MCCHICKEN", name: "McChicken", cost: 0.850, price: 1.850, quantity: 35 },
+    { category: "CHICKEN", sku: "SPICY-MCCHICKEN", name: "Spicy McChicken", cost: 0.950, price: 2.150, quantity: 30 },
+    { category: "CHICKEN", sku: "NUGGETS-9", name: "Chicken McNuggets", cost: 1.000, price: 2.250, quantity: 20 },
+    { category: "SIDE", sku: "FRIES", name: "Small Fries", cost: 0.350, price: 0.955, quantity: 60 },
+    { category: "DESSERT", sku: "MCFLURRY-OREO", name: "Oreo McFlurry", cost: 0.500, price: 1.250, quantity: 0 },
+    { category: "DRINK", sku: "SPRITE", name: "Sprite Cup", cost: 0.100, price: 0.375, quantity: 80 },
+    { category: "BURGER", sku: "DOUBLE-CHEESE", name: "Double Cheeseburger", cost: 0.700, price: 1.650, quantity: 12, active: false },
+  ],
+  kfc: [
+    { category: "CHICKEN", sku: "ZINGER", name: "Zinger Sandwich", cost: 1.000, price: 2.050, quantity: 45 },
+    { category: "CHICKEN", sku: "MIGHTY-ZINGER", name: "Mighty Zinger Sandwich", cost: 1.400, price: 2.850, quantity: 30 },
+    { category: "CHICKEN", sku: "TWISTER-ORIGINAL", name: "Twister Sandwich - Original", cost: 0.500, price: 1.150, quantity: 40 },
+    { category: "CHICKEN", sku: "TWISTER-SPICY", name: "Twister Sandwich - Spicy", cost: 0.550, price: 1.250, quantity: 0 },
+    { category: "MEAL", sku: "DINNER", name: "Dinner Meal", cost: 1.750, price: 3.550, quantity: 20 },
+    { category: "MEAL", sku: "SUPER-DINNER", name: "Super Dinner Meal", cost: 2.000, price: 3.950, quantity: 15 },
+    { category: "SIDE", sku: "FRIES", name: "French Fries", cost: 0.300, price: 0.755, quantity: 60 },
+    { category: "SIDE", sku: "COLESLAW", name: "Coleslaw", cost: 0.150, price: 0.450, quantity: 4 },
+    { category: "DRINK", sku: "PEPSI", name: "Pepsi", cost: 0.100, price: 0.375, quantity: 90 },
+    { category: "CHICKEN", sku: "LOADED-TWISTER", name: "Loaded Twister Original", cost: 0.650, price: 1.350, quantity: 10, active: false },
+  ],
+  jasmis: [
+    { category: "BURGER", sku: "BIG-J", name: 'Big "J" Sandwich', cost: 0.900, price: 1.950, quantity: 35 },
+    { category: "BURGER", sku: "DOUBLE-CHEESE", name: "Double Cheeseburger Sandwich", cost: 0.850, price: 1.950, quantity: 25 },
+    { category: "BURGER", sku: "MEGA-J", name: 'Mega "J" Sandwich', cost: 1.300, price: 2.755, quantity: 20 },
+    { category: "BURGER", sku: "SPECIAL-J", name: 'Special "J" Sandwich', cost: 1.150, price: 2.450, quantity: 15 },
+    { category: "CHICKEN", sku: "BIG-J-CHICKEN", name: 'Big "J" Chicken Sandwich', cost: 1.100, price: 2.350, quantity: 30 },
+    { category: "SIDE", sku: "J-NUGGETS-6", name: '6 pcs "J" Nuggets', cost: 0.800, price: 1.755, quantity: 25 },
+    { category: "SIDE", sku: "FRIES", name: "French Fries", cost: 0.250, price: 0.655, quantity: 5 },
+    { category: "MEAL", sku: "BIG-J-MEAL", name: 'Big "J" Meal', cost: 1.300, price: 2.650, quantity: 0 },
+    { category: "BURGER", sku: "MUSHROOM-SUPREME", name: "Mushroom Supreme Sandwich", cost: 1.250, price: 2.650, quantity: 10, active: false },
+  ],
+};
+
+const stores = [
+  { code: "MCDONALDS", name: "McDonald's", prefix: "mcdonalds", menu: "mcdonalds", status: "active" },
+  { code: "KFC", name: "KFC", prefix: "kfc", menu: "kfc", status: "active" },
+  { code: "JASMIS", name: "Jasmi's", prefix: "jasmis", menu: "jasmis", status: "active" },
+  // Separate training branches keep the main restaurants usable.
+  { code: "KFC_TRAINING", name: "KFC Training - Suspended", prefix: "kfc_training", menu: "kfc", status: "suspended" },
+  { code: "JASMIS_TRAINING", name: "Jasmi's Training - Inactive Cashier Role", prefix: "jasmis_training", menu: "jasmis", status: "active", inactiveCashierRole: true },
+];
+
+const roleData = [
+  { code: "cashier", name: "Cashier" },
+  { code: "cashier_manager", name: "Cashier Manager" },
+  { code: "inventory_employee", name: "Inventory Employee" },
+  { code: "inventory_manager", name: "Inventory Manager" },
+];
+
+const staffData = [
+  { username: "cashier", name: "Cashier", role: "cashier", pos: true, active: true },
+  { username: "cashier_2", name: "Second Cashier", role: "cashier", pos: true, active: true },
+  { username: "cashier_manager", name: "Cashier Manager", role: "cashier_manager", pos: true, active: true },
+  { username: "inventory", name: "Inventory Employee", role: "inventory_employee", pos: false, active: true },
+  { username: "inventory_manager", name: "Inventory Manager", role: "inventory_manager", pos: false, active: true },
+  { username: "pos_disabled", name: "Cashier Without POS", role: "cashier", pos: false, active: true },
+  { username: "inactive", name: "Inactive Cashier", role: "cashier", pos: true, active: false },
+  { username: "no_role", name: "Employee Without Role", role: null, pos: true, active: true },
+];
+
+const categoryData = [
+  { code: "BURGER", name: "Burgers" },
+  { code: "CHICKEN", name: "Chicken & Wraps" },
+  { code: "MEAL", name: "Meals" },
+  { code: "SIDE", name: "Sides" },
+  { code: "DRINK", name: "Drinks" },
+  { code: "DESSERT", name: "Desserts" },
+];
 
 async function seed() {
-  await mongoose.connect(process.env.MONGODB_URI);
-  console.log("Connected to", mongoose.connection.name);
+  if (!process.env.MONGODB_URI) {
+    throw new Error("Set MONGODB_URI in .env first.");
+  }
+  dns.setServers(["8.8.8.8", "1.1.1.1"]);
+  try {
+    await mongoose.connect(process.env.MONGODB_URI);
+    console.log("Connected to database:", mongoose.connection.name);
 
-  // WARNING: this wipes these collections, only run it on your dev database
-  await Order.deleteMany({});
-  await PosSession.deleteMany({});
-  await StockMovement.deleteMany({});
-  await Product.deleteMany({});
-  await Category.deleteMany({});
-  await User.deleteMany({});
-  await Role.deleteMany({});
-  await Company.deleteMany({});
+    // --reset clears ALL project data, including existing users and sales.
+    if (process.argv.includes("--reset")) {
+      console.log("Clearing old project data...");
+      await Order.deleteMany({});
+      await PosSession.deleteMany({});
+      await StockMovement.deleteMany({});
+      await Product.deleteMany({});
+      await Category.deleteMany({});
+      await User.deleteMany({});
+      await Role.deleteMany({});
+      await Company.deleteMany({});
+    }
 
-  const company = await Company.create({
-    name: "Daftar Demo Store",
-    company_code: "DEMO",
-    owner_name: "Demo Owner",
-    owner_email: "owner@demo.com",
-    status: "active",
-    address: "Riyadh, Saudi Arabia",
-    currency: "SAR",
-    receipt_footer: "Thank you for shopping with us!",
-    logo: "https://placehold.co/200x200?text=Daftar"
-  });
+    const hashedPassword = await bcrypt.hash("admin", 12);
+    for (const username of ["testadmin", "testadminnopos"]) {
+      const existing = await User.findOne({ username, company_id: null });
+      if (existing && !existing.is_superuser) {
+        throw new Error(username + " already belongs to a non-admin account.");
+      }
+      if (!existing) {
+        await User.create({
+          username,
+          hashedPassword,
+          first_name: "Platform",
+          last_name: "Admin",
+          email: username + "@daftar.test",
+          company_id: null,
+          role: null,
+          is_superuser: true,
+          is_active: true,
+          pos_enabled: username === "testadmin",
+        });
+      }
+    }
 
-  // the 4 fixed roles every company has
-  const roles = await Role.insertMany([
-    { company_id: company._id, name: "Cashier", code: "cashier" },
-    { company_id: company._id, name: "Cashier Manager", code: "cashier_manager" },
-    { company_id: company._id, name: "Inventory Employee", code: "inventory_employee" },
-    { company_id: company._id, name: "Inventory Manager", code: "inventory_manager" }
-  ]);
+    for (const store of stores) {
+      let company = await Company.findOne({ company_code: store.code });
+      if (!company) {
+        company = await Company.create({
+          name: store.name,
+          company_code: store.code,
+          owner_name: store.name + " Demo Manager",
+          owner_email: store.prefix + "_manager@daftar.test",
+          status: store.status,
+          address: "Manama, Bahrain - Demo Branch",
+          currency: "BHD",
+          receipt_footer: "Thank you for visiting " + store.name,
+          logo: "",
+        });
+      }
 
-  // find a role by its code, e.g. roleId("cashier")
-  const roleId = (code) => roles.find((role) => role.code === code)._id;
+      const roles = {};
+      for (const item of roleData) {
+        let role = await Role.findOne({ company_id: company._id, code: item.code });
+        if (!role) {
+          role = await Role.create({
+            company_id: company._id,
+            name: item.name,
+            code: item.code,
+            is_active: !(store.inactiveCashierRole && item.code === "cashier"),
+          });
+        }
+        roles[item.code] = role._id;
+      }
 
-  const hashedPassword = await bcrypt.hash(PASSWORD, 12);
+      const users = {};
+      for (const item of staffData) {
+        const username = store.prefix + "_" + item.username;
+        let user = await User.findOne({ company_id: company._id, username });
+        if (!user) {
+          user = await User.create({
+            company_id: company._id,
+            username,
+            first_name: store.name,
+            last_name: item.name,
+            email: username + "@daftar.test",
+            hashedPassword,
+            role: item.role ? roles[item.role] : null,
+            is_superuser: false,
+            is_active: item.active,
+            pos_enabled: item.pos,
+          });
+        }
+        users[item.username] = user;
+      }
 
-  const users = await User.insertMany([
-    // platform admin has no company and no role
-    { username: "admin", first_name: "Platform", last_name: "Admin", email: "admin@daftar.com", hashedPassword, is_superuser: true, pos_enabled: true },
-    { username: "cashier", first_name: "Sara", last_name: "Cashier", email: "cashier@demo.com", hashedPassword, company_id: company._id, role: roleId("cashier"), pos_enabled: true },
-    { username: "cashiermanager", first_name: "Omar", last_name: "Manager", email: "cashiermanager@demo.com", hashedPassword, company_id: company._id, role: roleId("cashier_manager"), pos_enabled: true },
-    { username: "inventory", first_name: "Khalid", last_name: "Stock", email: "inventory@demo.com", hashedPassword, company_id: company._id, role: roleId("inventory_employee") },
-    { username: "inventorymanager", first_name: "Noura", last_name: "Stock", email: "inventorymanager@demo.com", hashedPassword, company_id: company._id, role: roleId("inventory_manager") }
-  ]);
+      const menu = menus[store.menu];
+      const categories = {};
+      for (const item of categoryData) {
+        if (!menu.some(product => product.category === item.code)) continue;
+        let category = await Category.findOne({ company_id: company._id, code: item.code });
+        if (!category) {
+          category = await Category.create({
+            company_id: company._id,
+            name: item.name,
+            code: item.code,
+            is_active: true,
+          });
+        }
+        categories[item.code] = category._id;
+      }
 
-  const inventoryManager = users.find((user) => user.username === "inventorymanager");
+      for (const item of menu) {
+        const existing = await Product.findOne({ company_id: company._id, sku: item.sku });
+        if (existing) continue;
+        const product = await Product.create({
+          company_id: company._id,
+          category_id: categories[item.category],
+          sku: item.sku,
+          name: item.name,
+          cost: item.cost,
+          price: item.price,
+          quantity: item.quantity,
+          reorder_level: 5,
+          tax_rate: 10,
+          is_active: item.active !== false,
+        });
+        if (product.quantity > 0) {
+          await StockMovement.create({
+            company_id: company._id,
+            product_id: product._id,
+            performed_by: users.inventory_manager._id,
+            kind: "receipt",
+            quantity_delta: product.quantity,
+            reason: "Opening restaurant demo stock",
+          });
+        }
+      }
 
-  const categories = await Category.insertMany([
-    { company_id: company._id, name: "Drinks", code: "DRK" },
-    { company_id: company._id, name: "Snacks", code: "SNK" },
-    { company_id: company._id, name: "Dairy", code: "DRY" }
-  ]);
-
-  const categoryId = (code) => categories.find((category) => category.code === code)._id;
-
-  const products = await Product.insertMany([
-    { company_id: company._id, category_id: categoryId("DRK"), sku: "DRK-001", name: "Water 600ml", cost: 0.5, price: 1, quantity: 120, reorder_level: 24 },
-    { company_id: company._id, category_id: categoryId("DRK"), sku: "DRK-002", name: "Orange Juice 1L", cost: 4.25, price: 7.5, quantity: 30, reorder_level: 10 },
-    { company_id: company._id, category_id: categoryId("DRK"), sku: "DRK-003", name: "Cola Can", cost: 1.2, price: 2.5, quantity: 8, reorder_level: 12 },
-    { company_id: company._id, category_id: categoryId("SNK"), sku: "SNK-001", name: "Potato Chips", cost: 1.75, price: 3, quantity: 45, reorder_level: 10 },
-    { company_id: company._id, category_id: categoryId("SNK"), sku: "SNK-002", name: "Chocolate Bar", cost: 2, price: 3.5, quantity: 4, reorder_level: 10 },
-    { company_id: company._id, category_id: categoryId("DRY"), sku: "DRY-001", name: "Fresh Milk 1L", cost: 4.5, price: 6.75, quantity: 20, reorder_level: 8 },
-    { company_id: company._id, category_id: categoryId("DRY"), sku: "DRY-002", name: "Laban 500ml", cost: 1.8, price: 3.25, quantity: 0, reorder_level: 6 }
-  ]);
-
-  // starting stock gets a history record too, so the numbers add up
-  const movements = products
-    .filter((product) => product.quantity > 0)
-    .map((product) => ({
-      company_id: company._id,
-      product_id: product._id,
-      performed_by: inventoryManager._id,
-      kind: "receipt",
-      quantity_delta: product.quantity,
-      reason: "Opening stock"
-    }));
-  await StockMovement.insertMany(movements);
-
-  console.log(`Seeded 1 company, ${roles.length} roles, ${users.length} users, ${categories.length} categories, ${products.length} products.`);
-  console.log(`Log in with any username (admin, cashier, cashiermanager, inventory, inventorymanager) and password "${PASSWORD}".`);
-
-  await mongoose.disconnect();
+      console.log("Ready: " + company.name);
+      console.table(staffData.map(item => ({
+        username: store.prefix + "_" + item.username,
+        role: item.role || "No role",
+        active: item.active,
+        pos: item.pos,
+      })));
+    }
+    console.log("New accounts use password: admin");
+    console.log("Platform accounts: testadmin, testadminnopos");
+    console.log("Prices are demo data. Existing records stay unchanged on rerun.");
+    console.log("Seed finished.");
+  } finally {
+    await mongoose.disconnect();
+  }
 }
 
-seed().catch(async (err) => {
-  console.error(err);
-  await mongoose.disconnect();
-  process.exit(1);
+seed().catch(function (error) {
+  console.error(error.message);
+  process.exitCode = 1;
 });

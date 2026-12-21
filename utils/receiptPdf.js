@@ -1,8 +1,10 @@
 const PDFDocument = require("pdfkit");
+const { getCurrencyDigits } = require("./money");
 
 function buildReceipt(order, res) {
   // order.currency was saved at checkout, so old receipts keep their currency
-  const money = (n) => Number(n).toFixed(2) + " " + order.currency;
+  const digits = getCurrencyDigits(order.currency);
+  const money = (n) => Number(n).toFixed(digits) + " " + order.currency;
   const line = "-".repeat(45);
 
   // 80mm thermal roll width
